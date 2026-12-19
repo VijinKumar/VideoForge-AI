@@ -12,18 +12,17 @@ jobs:
       run:
         working-directory: VideoForgeAI_V1.2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Extract original project
         working-directory: .
         run: unzip -q VideoForge_AI_V1.2_Source.zip
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - run: npm install --no-audit --no-fund
       - run: npm run build
