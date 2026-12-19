@@ -1,4 +1,4 @@
-name: VideoForge Android and PWA
+name: Build APK and PWA
 on:
   push:
     branches: [main]
@@ -7,27 +7,17 @@ concurrency:
   group: videoforge-main-build
   cancel-in-progress: true
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: VideoForgeAI_V1.2
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v5
-      - name: Extract project and apply V1.3
-        working-directory: .
-        run: |
-          unzip -q VideoForge_AI_V1.2_Source.zip
-          unzip -q VideoForge_V1.3_Overlay.zip
-          cp -a v13-overlay/. VideoForgeAI_V1.2/
-          python -c "import json; assert json.load(open('VideoForgeAI_V1.2/package.json'))['version']=='1.3.0'"
-          python -c "import json,ast; [compile(''.join(c['source']),'<cell>','exec',flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT) for c in json.load(open('VideoForge_Colab.ipynb'))['cells'] if c['cell_type']=='code']"
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
@@ -36,34 +26,30 @@ jobs:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
       - run: npm install --no-audit --no-fund
       - run: npm run build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: VideoForge-PWA-v1.3
-          path: VideoForgeAI_V1.2/dist
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: VideoForgeAI_V1.2/dist
       - run: npx cap add android && npx cap sync android
       - name: Set Android version
+        run: sed -i 's/versionCode 1/versionCode 13/;s/versionName "1.0"/versionName "1.3.0"/' android/app/build.gradle
+      - name: Build debug APK
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Verify APK
         run: |
-          sed -i 's/versionCode 1/versionCode 13/;s/versionName "1.0"/versionName "1.3.0"/' android/app/build.gradle
-      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
-      - name: Verify and stage APK
-        run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk VideoForge-AI-v1.3-debug.apk
-          unzip -t VideoForge-AI-v1.3-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose VideoForge-AI-v1.3-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk VideoForge-AI-debug.apk
+          unzip -tq VideoForge-AI-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify VideoForge-AI-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: VideoForge-Android-APK-v1.3
-          path: VideoForgeAI_V1.2/VideoForge-AI-v1.3-debug.apk
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-    steps:
-      - uses: actions/deploy-pages@v4
+          name: VideoForge-Android-APK
+          path: VideoForge-AI-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VideoForge-PWA
+          path: dist/
+      - name: Publish APK as GitHub Release (direct download link)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest VideoForge-AI-debug.apk \
+            --title "VideoForge AI - latest APK" \
+            --notes "Auto-built from commit ${GITHUB_SHA::7}." \
+            --target "$GITHUB_SHA"
